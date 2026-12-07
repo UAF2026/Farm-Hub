@@ -14,12 +14,55 @@ interface Props { db: FarmData; persist: (db: FarmData) => void; herd: Herd; onO
 
 const money = (v: number) => '£' + Math.round(v).toLocaleString('en-GB');
 const num = (v: number | undefined, dp = 0) => (v == null ? '—' : v.toFixed(dp));
-const ageMonths = (born?: string) => (born ? Math.floor((Date.now() - new Date(born + 'T12:00:00').getTime()) / (30.44 * 86400000)) : null);
+/** AWA indexes are in Australian dollars. */
+const money$ = (v: number) => '$' + Math.round(v).toLocaleString('en-GB');
+const ageMonths =(born?: string) => (born ? Math.floor((Date.now() - new Date(born + 'T12:00:00').getTime()) / (30.44 * 86400000)) : null);
+
+/** The fuller AWA detail some records carry (breeding values with accuracy, conditions, inbreeding). */
+export function PedigreeDetails({ r }: { r: PedigreeRecord }) {
+  const facts: [string, string][] = [];
+  if (r.tag) facts.push(['UK tag', r.tag]);
+  const desc = [r.et ? 'ET' : '', r.colour, r.horns].filter(Boolean).join(', ');
+  if (desc) facts.push(['Animal', desc]);
+  if (r.owner) facts.push(['Breeder / owner', r.owner]);
+  if (r.awaRegister) facts.push(['AWA register', r.awaRegister]);
+  const g = r.grandparents;
+  if (g?.sireSire || g?.sireDam) facts.push(['Sire’s parents', `${g.sireSire || '—'} × ${g.sireDam || '—'}`]);
+  if (g?.damSire || g?.damDam) facts.push(['Dam’s parents', `${g.damSire || '—'} × ${g.damDam || '—'}`]);
+  const index = (label: string, v?: number, p?: string) => (v == null ? '' : `${label} ${money$(v)}${p ? ` (${p})` : ''}`);
+  const idx = [index('BFI', r.bfi, r.bfiPct), index('FTI', r.fti, r.ftiPct), index('F1TI', r.f1ti, r.f1tiPct)].filter(Boolean).join(' · ');
+  if (idx) facts.push(['Indexes', idx + (r.published ? `, published ${fmtDate(r.published)}` : '')]);
+  if (r.inbreeding) {
+    const i = r.inbreeding;
+    facts.push(['Inbreeding', [i.pedigree != null ? `pedigree ${i.pedigree}%` : '', i.genomic != null ? `genomic ${i.genomic}%` : '', i.diversity != null ? `diversity score ${i.diversity}` : ''].filter(Boolean).join(' · ')]);
+  }
+  if (r.conditions) facts.push(['Genetic conditions', Object.entries(r.conditions).map(([k, v]) => `${k}: ${v}`).join(' · ')]);
+  if (!facts.length && !r.wbvs?.length) return null;
+  return (
+    <div style={{ marginTop: 6 }}>
+      {facts.map(([k, v]) => (
+        <div key={k} style={{ fontSize: 13, padding: '3px 0', display: 'flex', gap: 8 }}><span style={{ width: 110, color: 'var(--text-muted)', flexShrink: 0 }}>{k}</span><span style={{ flex: 1, minWidth: 0 }}>{v}</span></div>
+      ))}
+      {r.wbvs && r.wbvs.length > 0 && (
+        <div style={{ overflowX: 'auto', marginTop: 6 }}>
+          <table className="hist-table">
+            <thead><tr><th>Trait</th><th>Value</th><th>Accuracy</th><th>Percentile</th></tr></thead>
+            <tbody>{r.wbvs.map(w => (
+              <tr key={w.trait}><td>{w.trait}</td><td>{w.value}</td><td>{w.acc != null ? `${w.acc}%` : '—'}</td><td>{w.pct != null ? `${w.pct}%` : 'not shown'}</td></tr>
+            ))}</tbody>
+          </table>
+          <div className="row-sub">Percentile: lower is better (1% = top 1% of the breed).</div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Pedigree({ db, persist, herd, onOpen }: Props) {
   const [show, setShow] = useState<'farm' | 'come' | 'all'>('farm');
   const [sort, setSort] = useState<'bfi' | 'ms'>('bfi');
   const [openNotes, setOpenNotes] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const recs = db.pedigree || [];
 
   const save = (reg: string, patch: Partial<PedigreeRecord>) =>
@@ -101,7 +144,7 @@ export default function Pedigree({ db, persist, herd, onOpen }: Props) {
           const a = r.animalId != null ? herd.byId.get(r.animalId) : undefined;
           const m = ageMonths(r.born || a?.dob);
           return (
-            <div key={r.reg} className="row-item" style={{ alignItems: 'flex-start', cursor: a ? 'pointer' : undefined }} onClick={() => a && onOpen(a.id)}>
+            <div key={r.reg} className="row-item" style={{ alignItems: 'flex-start', cursor: 'pointer', flexWrap: 'wrap' }} onClick={() => (a ? onOpen(a.id) : setExpanded(expanded === r.reg ? null : r.reg))}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="row-name">
                   {r.name}{a?.tag ? <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}> · {a.tag}</span> : ''}
@@ -116,6 +159,7 @@ export default function Pedigree({ db, persist, herd, onOpen }: Props) {
                 )}
                 {r.notes && <div className="row-sub">{r.notes}</div>}
                 {r.tbExpiry && <div className="row-sub">Seller’s TB test {r.tbExpiry === 'expired' ? 'had expired' : `ran to ${fmtDate(r.tbExpiry)}`}</div>}
+                {!a && expanded !== r.reg && (r.wbvs?.length || r.conditions) ? <div className="row-sub" style={{ color: 'var(--green)' }}>Tap for full breeding values</div> : null}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', flexShrink: 0, marginLeft: 8 }}>
                 {t && <span className={`badge ${t.cls}`}>{t.label}</span>}
@@ -123,6 +167,7 @@ export default function Pedigree({ db, persist, herd, onOpen }: Props) {
                 {r.registered === false && <span className="badge bg-amber">To register</span>}
                 {!a && <span className="badge bg-gray">To come</span>}
               </div>
+              {!a && expanded === r.reg && <div style={{ flexBasis: '100%' }}><PedigreeDetails r={r} /></div>}
             </div>
           );
         })}

@@ -8,7 +8,7 @@ import {
   shortTag, label, pct, ageYears, ageLabel, matches, groupOf, Group, isBreedingBull,
   wagyuBand, BANDS, cowStats, CowStats, verdict, relation,
 } from '@/lib/herd';
-import Pedigree from './Pedigree';
+import Pedigree, { PedigreeDetails } from './Pedigree';
 import { pedigreeFor, tier } from '@/lib/pedigree';
 import type { PedigreeRecord } from '@/lib/types';
 
@@ -331,6 +331,7 @@ function AnimalModal({ herd, a, edits, ped, onOpen, onClose, onEdit }: { herd: H
             {ped.status && <Fact k="Status when bought">{ped.status}</Fact>}
             {ped.tbExpiry && <Fact k="Seller's TB test">{ped.tbExpiry === 'expired' ? 'expired' : `ran to ${fmtDate(ped.tbExpiry)}`}</Fact>}
             {ped.notes && <Fact k="Register notes">{ped.notes}</Fact>}
+            <PedigreeDetails r={ped} />
           </>
         )}
 

@@ -623,6 +623,15 @@ export interface PedigreeRecord {
   mf?: number;                     // Marble Fineness
   d600?: number;                   // 600-day weight (kg)
   registered?: boolean;            // false = still to register with the AWA
+  ftiPct?: string; f1tiPct?: string;
+  tag?: string;                    // UK ear tag, when known before arrival
+  wbvs?: { trait: string; value: number; acc?: number; pct?: number | null }[];   // every AWA breeding value: accuracy %, percentile (lower = better)
+  grandparents?: { sireSire?: string; sireDam?: string; damSire?: string; damDam?: string };
+  conditions?: Record<string, string>;   // genetic condition → result, e.g. { B3: 'Free' }
+  inbreeding?: { pedigree?: number; genomic?: number; diversity?: number };   // %, %, AWA diversity score
+  et?: boolean; colour?: string; horns?: string; owner?: string;
+  awaRegister?: string;            // e.g. 'Commercial [COM]'
+  published?: string;              // YYYY-MM-DD the breeding values were published
   notes?: string;
   animalId?: number;               // herd animal, once on the farm
   deal?: string;                   // HerdDeal id it came with
