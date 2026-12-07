@@ -8,14 +8,18 @@ import {
   shortTag, label, pct, ageYears, ageLabel, matches, groupOf, Group, isBreedingBull,
   wagyuBand, BANDS, cowStats, CowStats, verdict, relation,
 } from '@/lib/herd';
+import Pedigree from './Pedigree';
+import { pedigreeFor, tier } from '@/lib/pedigree';
+import type { PedigreeRecord } from '@/lib/types';
 
 // Livestock: the whole herd history from Farmplan Cattle Manager (loaded once
 // into Supabase via /api/herd) with James's corrections on top (data.herdEdits).
 // Views: Herd (list + animal pages), Cows (performance / cull list),
-// Bulling (inbreeding planner and groups), Sales (what left, weights, prices).
+// Bulling (inbreeding planner and groups), Sales (what left, weights, prices),
+// Pedigree (AWA register and breeding values: Pedigree.tsx).
 
 interface Props { db: FarmData; persist: (db: FarmData) => void; addActivity: (msg: string) => void; }
-type View = 'herd' | 'cows' | 'bulling' | 'sales';
+type View = 'herd' | 'cows' | 'bulling' | 'sales' | 'pedigree';
 
 const GROUP_TO_CATTLE_TYPE: Record<Group, string> = {
   Cow: 'Breeding cow', Heifer: 'Heifer', Calf: 'Calf', Bull: 'Bull', 'Young bull / steer': 'Young bull / steer', Other: 'Other',
@@ -110,7 +114,7 @@ export default function Livestock({ db, persist, addActivity }: Props) {
   return (
     <>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: '1rem' }}>
-        {([['herd', 'Herd'], ['cows', 'Cows'], ['bulling', 'Bulling'], ['sales', 'Sales']] as [View, string][]).map(([v, l]) => (
+        {([['herd', 'Herd'], ['cows', 'Cows'], ['bulling', 'Bulling'], ['sales', 'Sales'], ...((db.pedigree || []).length ? [['pedigree', 'Pedigree']] : [])] as [View, string][]).map(([v, l]) => (
           <button key={v} className={`chip${view === v ? ' active' : ''}`} style={{ fontSize: 14, padding: '6px 14px' }} onClick={() => setView(v)}>{l}</button>
         ))}
       </div>
@@ -119,13 +123,14 @@ export default function Livestock({ db, persist, addActivity }: Props) {
       {view === 'cows' && <CowsView herd={herd} onOpen={setOpenId} />}
       {view === 'bulling' && <BullingView herd={herd} edits={edits} saveEdits={saveEdits} onOpen={setOpenId} />}
       {view === 'sales' && <SalesView herd={herd} onOpen={setOpenId} />}
+      {view === 'pedigree' && <Pedigree db={db} persist={persist} herd={herd} onOpen={setOpenId} />}
 
       <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
         From {herd.base.source}. {edits.updated ? `Last change in the Hub ${fmtDate(edits.updated.slice(0, 10))}.` : ''}
       </p>
 
       {open && editId == null && (
-        <AnimalModal herd={herd} a={open} edits={edits} onOpen={setOpenId} onClose={() => setOpenId(null)} onEdit={() => setEditId(open.id)} />
+        <AnimalModal herd={herd} a={open} edits={edits} ped={pedigreeFor(db, open.id)} onOpen={setOpenId} onClose={() => setOpenId(null)} onEdit={() => setEditId(open.id)} />
       )}
       {editId != null && (
         <EditModal
@@ -270,7 +275,7 @@ function AnimalRow({ herd, a, group, onOpen, extra }: { herd: Herd; a: HerdAnima
 
 /* ───────────────────────── Animal page ───────────────────────── */
 
-function AnimalModal({ herd, a, edits, onOpen, onClose, onEdit }: { herd: Herd; a: HerdAnimal; edits: HerdEdits; onOpen: (id: number) => void; onClose: () => void; onEdit: () => void }) {
+function AnimalModal({ herd, a, edits, ped, onOpen, onClose, onEdit }: { herd: Herd; a: HerdAnimal; edits: HerdEdits; ped?: PedigreeRecord; onOpen: (id: number) => void; onClose: () => void; onEdit: () => void }) {
   const [allTreat, setAllTreat] = useState(false);
   const dam = a.dam != null ? herd.byId.get(a.dam) : undefined;
   const sire = a.sire != null ? herd.byId.get(a.sire) : undefined;
@@ -298,6 +303,8 @@ function AnimalModal({ herd, a, edits, onOpen, onClose, onEdit }: { herd: Herd; 
           <span className={`badge ${a.on ? 'bg-blue' : 'bg-gray'}`}>{a.on ? groupOf(herd, a) : 'Gone'}</span>
           {f > 0 && <span className={`badge ${verdict(f).cls}`}>{pct(f * 100)} inbred</span>}
           {a.added && <span className="badge bg-amber">Added in Hub</span>}
+          {ped && tier(ped) && <span className={`badge ${tier(ped)!.cls}`}>{tier(ped)!.label} genetics</span>}
+          {ped?.registered === false && <span className="badge bg-amber">To register with AWA</span>}
         </div>
 
         <Fact k="Born">{a.dob ? `${fmtDate(a.dob)} (${ageLabel(a.dob)})` : 'Unknown'}</Fact>
@@ -310,6 +317,22 @@ function AnimalModal({ herd, a, edits, onOpen, onClose, onEdit }: { herd: Herd; 
         {!a.on && <Fact k="Left farm">{a.left ? fmtDate(a.left) : 'date not recorded'}{a.to ? ` → ${a.to}` : ''}{a.dw ? ` · ${kg(a.dw)} dw` : ''}{a.price ? ` · ${money(a.price)}` : ''}{a.left && a.dob ? ` · aged ${Math.round((ageYears(a.dob, new Date(a.left + 'T12:00:00')) || 0) * 12)} months` : ''}</Fact>}
         {groups.map(([yr, b]) => <Fact key={yr} k={`Bulling ${yr}`}>{label(herd.byId.get(b!))}</Fact>)}
         {a.notes && <Fact k="Notes">{a.notes}</Fact>}
+
+        {ped && (
+          <>
+            <div className="card-title" style={{ marginTop: 16, marginBottom: 6 }}>Pedigree (AWA)</div>
+            <Fact k="Registered as">{ped.reg.startsWith('pending:') ? 'Not registered yet' : ped.reg}{ped.name ? ` · ${ped.name}` : ''}</Fact>
+            <Fact k="Blood">{ped.blood || '—'}</Fact>
+            <Fact k="Sire / dam">{ped.sire || '—'} × {ped.dam || '—'}</Fact>
+            {ped.bfi != null && <Fact k="BFI">${ped.bfi}{ped.bfiPct ? ` (${ped.bfiPct} nationally)` : ''}</Fact>}
+            {ped.ms != null && <Fact k="Marble Score">{ped.ms}{ped.msPct ? ` (${ped.msPct})` : ''}{ped.mf != null ? ` · fineness ${ped.mf}` : ''}</Fact>}
+            {(ped.fti != null || ped.f1ti != null) && <Fact k="Terminal indexes">FTI ${ped.fti ?? '—'} · F1TI ${ped.f1ti ?? '—'}</Fact>}
+            {ped.d600 != null && <Fact k="600-day weight">{ped.d600} kg</Fact>}
+            {ped.status && <Fact k="Status when bought">{ped.status}</Fact>}
+            {ped.tbExpiry && <Fact k="Seller's TB test">{ped.tbExpiry === 'expired' ? 'expired' : `ran to ${fmtDate(ped.tbExpiry)}`}</Fact>}
+            {ped.notes && <Fact k="Register notes">{ped.notes}</Fact>}
+          </>
+        )}
 
         {cs && cs.calvings.length > 0 && (
           <>

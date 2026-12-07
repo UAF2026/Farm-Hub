@@ -7,8 +7,9 @@
 // data.secretary so the original dates stay true.
 
 import type { FarmData, Finance, SecretaryState, Obligation, PropertyKeyDate } from './types';
+import { pedigreeJobs } from './pedigree';
 
-export type AgendaSource = 'task' | 'bill' | 'invoice' | 'certificate' | 'contract' | 'service' | 'agreement' | 'scheme' | 'routine' | 'property';
+export type AgendaSource = 'task' | 'bill' | 'invoice' | 'certificate' | 'contract' | 'service' | 'agreement' | 'scheme' | 'routine' | 'property' | 'herd';
 export type AgendaAction = 'done' | 'paid' | 'snooze' | 'dismiss';
 
 export interface AgendaItem {
@@ -27,7 +28,7 @@ export interface AgendaItem {
 
 export const SOURCE_LABEL: Record<AgendaSource, string> = {
   task: 'Task', bill: 'Pay', invoice: 'Chase payment', certificate: 'Certificate', contract: 'Contract',
-  service: 'Service', agreement: 'Agreement', scheme: 'Scheme', routine: 'Farm year', property: 'Private',
+  service: 'Service', agreement: 'Agreement', scheme: 'Scheme', routine: 'Farm year', property: 'Private', herd: 'Cattle',
 };
 
 export function todayISO(): string {
@@ -130,6 +131,11 @@ export function collectAgenda(db: FarmData): AgendaItem[] {
       due: d10(s.date), showFrom: addDaysISO(d10(s.date), -30), important: /high/i.test(s.priority),
       section: 'schemes', actions: ['dismiss', 'snooze'],
     });
+  }
+
+  // Pedigree cattle: AWA registrations still to do.
+  for (const j of pedigreeJobs(db, todayISO())) {
+    items.push({ key: j.key, source: 'herd', title: j.title, detail: j.detail, due: j.due, showFrom: j.due, important: true, section: 'livestock', actions: ['done', 'snooze', 'dismiss'] });
   }
 
   // Private property (e.g. 8 Netherton Road): yearly safety checks and bills to pay.

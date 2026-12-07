@@ -567,7 +567,9 @@ export interface FarmData {
   initiatives?: Initiative[];
   cropMargins?: Record<string, CropMarginSettings>;   // keyed by harvest year, e.g. '2026'
   cropBudget?: Record<string, CropBudgetSettings>;    // keyed by harvest year, e.g. '2027'
-  properties?: PrivateProperty[];   // private investments, kept out of farm Finance
+  properties?: PrivateProperty[];
+  pedigree?: PedigreeRecord[];      // AWA register and breeding values (lib/pedigree.ts)
+  herdDeals?: HerdDeal[];           // cattle bought as one deal (e.g. the Wyndford dispersal)   // private investments, kept out of farm Finance
 }
 
 /* ─── Crop margins (lib/cropMargins.ts, Money → Crop margins) ──────────────
@@ -599,6 +601,40 @@ export interface CropMarginSettings {
   overheads: { rent?: number; labour?: number; machinery?: number; fuel?: number; other?: number; schemeIncome?: number };
   grange: { farmersChargePerAc: number; contractorsFeePerAc: number; sharePct: number; managementFee?: number };
   updatedAt?: string;
+}
+
+/* ─── Pedigree Wagyu (AWA register) ────────────────────────────────────────
+ * Registered animals and their AWA breeding values, linked to the herd record
+ * once the animal is on the farm (animalId). See lib/pedigree.ts. */
+export interface PedigreeRecord {
+  reg: string;                  // AWA registration number, or 'pending:<name>' until registered
+  name: string;
+  sex: 'F' | 'M' | '';
+  born?: string;                // YYYY-MM-DD
+  sire?: string;                // as written on the register
+  dam?: string;
+  blood?: string;               // e.g. 'Fullblood', 'F2 crossbred', '75% Wagyu'
+  status?: string;              // 'In calf', 'Empty', 'Calf at foot'
+  price?: number;               // £ agreed for this animal
+  tbExpiry?: string;            // YYYY-MM-DD, or 'expired'
+  bfi?: number; bfiPct?: string;   // Breeder Feeder Index ($) and its national percentile
+  fti?: number; f1ti?: number;     // Fullblood Terminal Index, F1 Terminal Index ($)
+  ms?: number; msPct?: string;     // Marble Score breeding value
+  mf?: number;                     // Marble Fineness
+  d600?: number;                   // 600-day weight (kg)
+  registered?: boolean;            // false = still to register with the AWA
+  notes?: string;
+  animalId?: number;               // herd animal, once on the farm
+  deal?: string;                   // HerdDeal id it came with
+}
+export interface HerdDeal {
+  id: string;
+  name: string;
+  seller: string;
+  total: number;                // £ agreed for the whole deal
+  includes: string;             // e.g. '45 females, 13 calves and a bull'
+  financeMatch: string;         // supplier name to match bills in Finance
+  notes?: string;               // the purchase analysis, kept for reference
 }
 
 /* ─── Private property (kept apart from the farm accounts) ─────────────────
